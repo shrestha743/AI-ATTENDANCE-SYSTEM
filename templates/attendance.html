@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Attendance Records</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>Attendance Records</h1>
+        <p>View who has checked in today.</p>
+      </div>
+      <nav>
+        <a href="/">Live Recognition</a>
+        <a href="/add_face">Add Person</a>
+        <a href="/attendance">Attendance</a>
+      </nav>
+    </header>
+
+    <main class="center-panel">
+      <section class="panel panel-medium">
+        <div class="panel-header">
+          <h2>Latest Attendance</h2>
+          <p class="muted">Total records: {{ records|length }}</p>
+        </div>
+        <div class="table-wrap">
+          <table class="record-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Timestamp</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in records %}
+                <tr>
+                  <td>{{ r.name }}</td>
+                  <td>{{ r.timestamp }}</td>
+                </tr>
+              {% else %}
+                <tr><td colspan="2">No attendance records found.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="control-group">
+          <a class="secondary-button" href="/">Back to Dashboard</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Refresh the page after new attendees are recognized.</p>
+    </footer>
+  </body>
+</html>

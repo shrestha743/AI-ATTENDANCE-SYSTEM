@@ -1,0 +1,234 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>AI Attendance Dashboard</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>AI Attendance</h1>
+        <p>Real-time face recognition attendance dashboard</p>
+      </div>
+      <nav>
+        <a href="/">Live Recognition</a>
+        <a href="/add_face">Add Person</a>
+        <a href="/attendance">Attendance</a>
+      </nav>
+    </header>
+
+    <main class="grid-container">
+      <section class="panel panel-large">
+        <div class="panel-header">
+          <h2>Live Camera Feed</h2>
+          <span class="badge">Realtime</span>
+        </div>
+        <div class="video-panel">
+          <video id="video" autoplay muted playsinline></video>
+          <canvas id="overlay" width="640" height="480" class="overlay"></canvas>
+          <canvas id="canvas" width="640" height="480" class="hidden"></canvas>
+        </div>
+        <div class="capture-preview">
+          <h3>Last captured frame</h3>
+          <img id="capturePreview" alt="Captured frame preview" />
+        </div>
+      </section>
+
+      <section class="panel panel-info">
+        <div class="panel-header">
+          <h2>Recognition Controls</h2>
+        </div>
+        <div class="control-group">
+          <button id="capture" class="primary">Capture Now</button>
+          <button id="toggleLive">Start Live Mode</button>
+          <button id="reload">Reload Known Faces</button>
+        </div>
+        <div class="status-card">
+          <h3>Status</h3>
+          <p id="status">Waiting for camera...</p>
+        </div>
+        <div class="status-card">
+          <h3>Last result</h3>
+          <p id="result">None</p>
+        </div>
+        <div class="status-card">
+          <h3>Known Faces</h3>
+          <div id="knownFaces" class="thumbnails"></div>
+        </div>
+        <div class="status-card">
+          <h3>Recent Attendance</h3>
+          <div id="recentAttendance" class="attendance-list"></div>
+        </div>
+        <div class="status-card">
+          <h3>Attendance History</h3>
+          <div id="fullAttendance" class="attendance-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>AI Attendance System • Powered by Flask and webcam capture</p>
+    </footer>
+
+    <script>
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('canvas');
+      const overlay = document.getElementById('overlay');
+      const ctx = canvas.getContext('2d');
+      const overlayCtx = overlay.getContext('2d');
+      const status = document.getElementById('status');
+      const resultDiv = document.getElementById('result');
+      const captureButton = document.getElementById('capture');
+      const toggleLive = document.getElementById('toggleLive');
+      const reloadButton = document.getElementById('reload');
+      let liveInterval = null;
+      let liveMode = false;
+
+      function resizeCanvases() {
+        const width = video.videoWidth || 640;
+        const height = video.videoHeight || 480;
+        canvas.width = width;
+        canvas.height = height;
+        overlay.width = width;
+        overlay.height = height;
+      }
+
+      async function waitForVideoReady() {
+        if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+          return;
+        }
+        return new Promise(resolve => {
+          const onLoaded = () => {
+            video.removeEventListener('loadeddata', onLoaded);
+            video.removeEventListener('loadedmetadata', onLoaded);
+            resolve();
+          };
+          video.addEventListener('loadeddata', onLoaded);
+          video.addEventListener('loadedmetadata', onLoaded);
+          setTimeout(resolve, 1500);
+        });
+      }
+
+      async function startCamera() {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          video.srcObject = stream;
+          await video.play();
+          await waitForVideoReady();
+          resizeCanvases();
+          status.innerText = 'Camera connected';
+        } catch (e) {
+          console.error('Camera error', e);
+          status.innerText = 'Camera access denied or unavailable.';
+        }
+      }
+
+      async function recognizeFrame() {
+        await waitForVideoReady();
+        if (!video.videoWidth || !video.videoHeight) {
+          status.innerText = 'Waiting for camera image...';
+          return;
+        }
+        resizeCanvases();
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL('image/jpeg');
+        document.getElementById('capturePreview').src = data;
+        status.innerText = 'Processing image...';
+        try {
+          const res = await fetch('/recognize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: data })
+          });
+          const json = await res.json();
+          if (json.results) {
+            drawBoxes(json.results);
+            resultDiv.innerText = json.results.map(face => face.name).join(', ') || 'No faces found';
+            status.innerText = 'Recognition complete';
+            loadDashboardData();
+          } else if (json.error) {
+            resultDiv.innerText = json.error;
+            status.innerText = 'Recognition error';
+          }
+        } catch (err) {
+          console.error('Recognition request failed', err);
+          resultDiv.innerText = 'Request failed';
+          status.innerText = 'Network error';
+        }
+      }
+
+      function drawBoxes(results) {
+        overlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+        overlayCtx.lineWidth = 3;
+        overlayCtx.strokeStyle = 'rgba(56, 189, 248, 0.95)';
+        overlayCtx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+        overlayCtx.font = '18px Inter, sans-serif';
+        results.forEach(face => {
+          const [left, top, right, bottom] = face.box;
+          const width = right - left;
+          const height = bottom - top;
+          overlayCtx.strokeRect(left, top, width, height);
+          const label = face.name;
+          const textWidth = overlayCtx.measureText(label).width;
+          overlayCtx.fillRect(left, top - 28, textWidth + 14, 24);
+          overlayCtx.fillStyle = '#0f172a';
+          overlayCtx.fillText(label, left + 7, top - 8);
+          overlayCtx.fillStyle = 'rgba(56, 189, 248, 0.85)';
+        });
+      }
+
+      captureButton.addEventListener('click', recognizeFrame);
+
+      toggleLive.addEventListener('click', () => {
+        if (!liveMode) {
+          liveMode = true;
+          toggleLive.innerText = 'Stop Live Mode';
+          liveInterval = setInterval(recognizeFrame, 5000);
+          status.innerText = 'Live mode active';
+        } else {
+          liveMode = false;
+          toggleLive.innerText = 'Start Live Mode';
+          clearInterval(liveInterval);
+          status.innerText = 'Live mode stopped';
+        }
+      });
+
+      reloadButton.addEventListener('click', async () => {
+        status.innerText = 'Reloading known faces...';
+        const res = await fetch('/reload_known');
+        const json = await res.json();
+        status.innerText = `Loaded ${json.loaded} known faces`;
+        loadDashboardData();
+      });
+
+      async function loadDashboardData() {
+        try {
+          const res = await fetch('/dashboard_data');
+          const json = await res.json();
+
+          const faces = document.getElementById('knownFaces');
+          faces.innerHTML = json.known_faces.map(face => {
+            return `<div class="thumb-card"><img src="${face.image}" alt="${face.name}"><span>${face.name}</span></div>`;
+          }).join('') || '<p class="muted">No known faces loaded.</p>';
+
+          const recent = document.getElementById('recentAttendance');
+          recent.innerHTML = json.attendance.slice(0, 5).map(item => {
+            return `<div class="attendance-row"><span>${item.name}</span><span>${new Date(item.timestamp).toLocaleString()}</span></div>`;
+          }).join('') || '<p class="muted">No attendance recorded yet.</p>';
+
+          const full = document.getElementById('fullAttendance');
+          full.innerHTML = json.attendance.slice(0, 12).map(item => {
+            return `<div class="attendance-row"><span>${item.name}</span><span>${new Date(item.timestamp).toLocaleString()}</span></div>`;
+          }).join('') || '<p class="muted">No attendance recorded yet.</p>';
+        } catch (err) {
+          console.warn('Dashboard data failed', err);
+        }
+      }
+
+      startCamera();
+      loadDashboardData();
+    </script>
+  </body>
+</html>

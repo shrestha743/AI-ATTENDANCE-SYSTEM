@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Add Person - AI Attendance</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <h1>Add Person</h1>
+        <p>Capture a known face for attendance recognition.</p>
+      </div>
+      <nav>
+        <a href="/">Live Recognition</a>
+        <a href="/add_face">Add Person</a>
+        <a href="/attendance">Attendance</a>
+      </nav>
+    </header>
+
+    <main class="center-panel">
+      <section class="panel panel-medium">
+        <div class="panel-header">
+          <h2>Capture Profile</h2>
+        </div>
+        <div class="video-panel">
+          <video id="video" autoplay muted playsinline></video>
+          <canvas id="canvas" width="640" height="480" class="hidden"></canvas>
+        </div>
+        <div class="form-group">
+          <label for="name">Person Name</label>
+          <input id="name" placeholder="e.g. Aman Gupta" />
+        </div>
+        <div class="control-group">
+          <button id="capture" class="primary">Capture & Save</button>
+          <a class="secondary-button" href="/">Back to Dashboard</a>
+        </div>
+        <div class="status-card">
+          <p id="result">Ready to capture a new face.</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>Use clear frontal face photos for best recognition accuracy.</p>
+    </footer>
+
+    <script>
+      const video = document.getElementById('video');
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+      const resultDiv = document.getElementById('result');
+
+      async function startCamera() {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          video.srcObject = stream;
+          resultDiv.innerText = 'Camera connected. Enter name and capture.';
+        } catch (e) {
+          resultDiv.innerText = 'Camera access denied or unavailable.';
+        }
+      }
+
+      document.getElementById('capture').addEventListener('click', async () => {
+        const name = document.getElementById('name').value.trim();
+        if (!name) {
+          resultDiv.innerText = 'Please enter a name before saving.';
+          return;
+        }
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL('image/jpeg');
+        resultDiv.innerText = 'Saving face...';
+        try {
+          const res = await fetch('/save_face', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: data, name })
+          });
+          const json = await res.json();
+          if (json.saved) {
+            resultDiv.innerText = `Saved ${json.saved}. Reload the dashboard to use it.`;
+          } else {
+            resultDiv.innerText = `Error: ${json.error || 'Unknown error'}`;
+          }
+        } catch (err) {
+          resultDiv.innerText = 'Request failed. Check your connection.';
+        }
+      });
+
+      startCamera();
+    </script>
+  </body>
+</html>
